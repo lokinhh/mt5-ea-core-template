@@ -1,106 +1,94 @@
 # mt5-ea-core-template
 
-Template EA MQL5 chuẩn production (Phase 1) — nền tảng nhận job EA đơn giản.
+Production‑ready MQL5 EA template
 
-## Mục tiêu
+## Goals
 
-- **Risk % per trade** — Lot tính theo % balance/equity
-- **One trade per day** — Tối đa 1 lệnh mới mỗi ngày (theo symbol/magic)
-- **ATR stop loss** — SL động theo ATR
-- **Break-even** — Đẩy SL về entry khi lời đủ pip/point
-- **Trailing stop** — Dời SL theo giá (trailing)
-- **Daily max loss** — Dừng giao dịch khi lỗ trong ngày vượt ngưỡng
-- **Max trades per day** — Giới hạn số lệnh mở trong ngày
-- **Structured log file** — Log ra file theo format cố định (CSV/JSON-like) để debug & audit
+- **Risk % per trade** — position size calculated from balance/equity and SL distance
+- **One trade per day** — at most one new trade per day (per symbol/magic)
+- **ATR stop loss** — dynamic SL based on ATR
+- **Break-even** — move SL to entry when price moves enough in profit
+- **Trailing stop** — trail SL with price
+- **Daily max loss** — stop opening new trades when daily loss exceeds a threshold
+- **Max trades per day** — cap number of trades opened per day
+- **Structured log file** — write structured CSV logs for debugging and audit
 
-## Cấu trúc repo (gợi ý)
+## Repository structure
 
 ```
 mt5-ea-core-template/
-├── README.md                 # File này + hướng dẫn test
-├── EACoreTemplate.mq5        # EA chính (entry point, OnInit/OnTick/OnDeinit)
+├── README.md                 # This file + high-level usage
+├── EACoreTemplate.mq5        # Main EA (OnInit / OnTick / OnDeinit)
 ├── Include/
-│   ├── Logger.mqh            # Ghi log có cấu trúc ra file
-│   ├── RiskManager.mqh       # Risk %, lot size, daily max loss
+│   ├── Logger.mqh            # Structured logging to file
+│   ├── RiskManager.mqh       # Risk %, lot sizing, daily max loss
 │   ├── TradeFilters.mqh      # One trade per day, max trades per day
-│   ├── ATRStops.mqh          # Tính SL/TP theo ATR
-│   ├── Breakeven.mqh         # Logic break-even (kích hoạt + đẩy SL)
-│   └── TrailingStop.mqh      # Logic trailing stop
+│   ├── ATRStops.mqh          # ATR‑based SL/TP helpers
+│   ├── Breakeven.mqh         # Break‑even logic (trigger + SL move)
+│   └── TrailingStop.mqh      # Trailing stop logic
 └── docs/
-    └── TESTING_MT5.md        # Chi tiết cách test trên MT5
+    └── TESTING_MT5.md        # Detailed testing guide for MT5
 ```
 
-## Luồng xử lý (flow) trong EA
+## EA execution flow
 
 1. **OnInit**
-   - Khởi tạo CTrade, CSymbolInfo, ATR handle.
-   - Khởi tạo logger (mở file log).
-   - Validate inputs (risk %, ATR period, magic, v.v.).
-   - Reset/load state daily nếu cần (lưu ngày giao dịch, PnL ngày).
+   - Initialize `CTrade`, `CSymbolInfo`, ATR handle and MA handles (for the sample MA crossover strategy).
+   - Initialize the logger (open CSV file).
+   - Validate inputs (risk %, ATR period, magic, etc.).
+   - Reset/load daily state if needed (trading date, daily PnL, counters).
 
 2. **OnTick**
-   - **Bộ lọc (TradeFilters):**
-     - Đã đạt max trades trong ngày? → không mở thêm.
-     - Đã có “one trade per day” (đã mở 1 lệnh hôm nay)? → không mở thêm.
-     - Daily PnL đã vượt daily max loss? → không mở lệnh mới (chỉ quản lý lệnh cũ).
-   - **Quản lý lệnh đang mở (mỗi position của EA):**
-     - **Breakeven:** Nếu chưa BE và giá đã đi đủ xa → modify SL về entry (+ offset).
-     - **Trailing:** Nếu đã BE hoặc đã kích hoạt trailing → cập nhật SL theo trailing.
-   - **Tín hiệu vào lệnh (do strategy quyết định):**
-     - **RiskManager:** Tính lot theo risk % (và ATR nếu SL theo ATR).
-     - **ATRStops:** Tính SL/TP theo ATR.
-     - Mở lệnh (Buy/Sell) với SL/TP đã tính.
+   - **Filters (`CTradeFilters`):**
+     - If max trades per day reached → do not open new trades.
+     - If “one trade per day” is enabled and one trade already opened today → do not open new trades.
+     - If daily PnL exceeds daily max loss threshold → no new trades (only manage existing ones).
+   - **Manage open positions (for each EA position):**
+     - **Break-even:** when price has moved far enough in profit and SL is still behind, modify SL to entry (+ optional offset).
+     - **Trailing:** when conditions are met, update SL using trailing rules without moving it against the position.
+   - **Entry signal (strategy dependent):**
+     - The included example uses a **MA crossover** signal.
+     - **`CRiskManager`** computes lot size from risk % (and ATR SL distance if enabled).
+     - **`CATRStops`** computes ATR‑based SL/TP.
+     - EA opens Buy/Sell with those SL/TP values and logs all actions.
 
 3. **OnDeinit**
-   - Giải phóng indicator handle, đóng file log.
+   - Release indicator handles (ATR, MAs) and close the log file.
 
-## Cách thực hành test trên MT5
+## Quick testing on MT5 (summary)
 
-### 1. Strategy Tester (backtest)
+For a full, step‑by‑step guide see `docs/TESTING_MT5.md`. Short version:
 
-- Mở **View → Strategy Tester** (Ctrl+R).
-- Chọn **Expert:** `EACoreTemplate` (hoặc tên file .mq5 của bạn).
-- **Symbol:** EURUSD (hoặc cặp bạn đang làm).
-- **Period:** M15 hoặc H1.
-- **Model:** “Every tick” hoặc “1 minute OHLC” (cân bằng tốc độ/độ chính xác).
-- **Dates:** 1–3 tháng gần nhất.
-- **Deposit:** 10,000 (hoặc số bạn muốn test).
-- **Inputs:** Bật Risk %, ATR period, break-even pip, trailing, daily max loss, max trades/day.
-- Chạy → xem **Results / Graph / Journal**. Kiểm tra:
-  - Số lệnh/ngày không vượt max.
-  - Không mở lệnh mới khi daily loss vượt ngưỡng.
-  - SL/TP đúng ATR; break-even và trailing hoạt động đúng.
+1. **Strategy Tester (backtest)**
+   - Open **View → Strategy Tester** (Ctrl+R).
+   - Select **Expert:** `EACoreTemplate`.
+   - Choose **Symbol** (e.g. EURUSD) and **Period** (M15 or H1).
+   - Choose **Model:** “Every tick based on real ticks” or “1 minute OHLC”.
+   - Set **Dates** (e.g. last 3–6 months) and **Deposit** (e.g. 10,000).
+   - Adjust inputs: risk %, ATR period, break‑even, trailing, daily max loss, max trades/day, MA parameters.
+   - Run, then inspect **Results / Graph / Backtest (Report) / Journal**.
 
-### 2. Demo account (forward test)
+2. **Demo account (forward test)**
+   - Open a demo account.
+   - Attach the EA to a chart (same symbol/timeframe you backtested).
+   - Enable **Algo/Auto Trading** on the toolbar.
+   - Watch the **Experts** and **Journal** tabs and compare to the CSV log.
 
-- Mở tài khoản Demo (nếu chưa có).
-- Kéo EA lên chart (symbol + timeframe đã test).
-- Đặt **Allow Algo Trading** (nút trên toolbar).
-- Theo dõi **Experts** và **Journal** tab; đối chiếu với file log do Logger ghi.
+3. **Structured log file**
+   - `Logger.mqh` writes CSV to `MQL5/Files/EACore_<symbol>_<magic>.csv`.
+   - Open it in Excel or any editor: each row is a single event (open/close/modify, BE, trail, errors, daily stats).
+   - Columns include: time, symbol, event, ticket, price, SL, TP, lot, comment, extra.
 
-### 3. Kiểm tra log có cấu trúc
+## Quick checklist before delivering to a client
 
-- Logger ghi vào `MQL5/Files/<tên_file>.log` (hoặc CSV trong `MQL5/Files/`).
-- Mở file bằng Excel/editor: mỗi dòng một sự kiện (open/close/modify, lỗi, daily stats).
-- Đảm bảo có: thời gian, symbol, ticket, action, price, SL, TP, lot, comment/lỗi.
-
-### 4. Checklist nhanh trước khi giao job
-
-- [ ] Risk % tính lot đúng với balance/equity và SL distance.
-- [ ] One trade per day và max trades per day hoạt động đúng trong Tester.
-- [ ] ATR SL (và TP nếu dùng) tính đúng; không bị lỗi do symbol/digits.
-- [ ] Break-even chỉ kích hoạt 1 lần mỗi lệnh; SL được đẩy đúng entry (+ offset).
-- [ ] Trailing không đè break-even; cập nhật SL theo đúng logic (ví dụ chỉ kéo, không đẩy ngược).
-- [ ] Daily max loss dừng mở lệnh mới; vẫn cho phép đóng/sửa lệnh cũ.
-- [ ] Log file có đủ thông tin để audit và debug.
-
-## Mở rộng sau (Phase 2+)
-
-- Thêm **time filter** (chỉ giao dịch trong khung giờ).
-- **Symbol filter** (danh sách symbol cho phép).
-- **News filter** (tạm dừng trước/sau tin).
-- Tách **signal** (indicator/pattern) ra file riêng, EA chỉ gọi signal + dùng core template (risk, filters, BE, trailing).
+- [ ] Risk % → lot size matches balance/equity and SL distance.
+- [ ] “One trade per day” and “max trades per day” behave correctly in the Strategy Tester.
+- [ ] ATR SL (and TP if used) is correct for the symbol/digits, no invalid stops.
+- [ ] Break‑even triggers once per trade and moves SL to the expected level.
+- [ ] Trailing stop only moves SL in favor of the position and never against it.
+- [ ] Daily max loss stops opening new trades but allows managing existing ones.
+- [ ] Log file contains enough structured information for audit and debugging.
 
 ## License
 
-Dùng cho học tập và làm nền tảng nhận job EA đơn giản. Chỉnh sửa tùy ý.
+Intended for learning and as a base template for simple EA jobs. Feel free to modify and extend. 
